@@ -1,0 +1,21 @@
+{
+  "name": "hdmi-matrix-control",
+  "version": "2.0.0",
+  "main": "tcp_server.js",
+  "scripts": {
+    "start": "node tcp_server.js",
+    "dev": "nodemon tcp_server.js"
+  },
+  "dependencies": {
+    "body-parser": "^2.2.2",
+    "cors": "^2.8.6",
+    "express": "^5.2.1",
+    "ws": "^8.20.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14"
+  },
+  "author": "Ayush",
+  "license": "ISC",
+  "description": "HDMI Matrix TCP Control Server"
+}

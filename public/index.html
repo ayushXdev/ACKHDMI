@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MatrixOS — HDMI 8×8 Control</title>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg:       #070a0f;
+      --surface:  #0d1117;
+      --panel:    #111820;
+      --border:   #1e2d3d;
+      --accent:   #00e5ff;
+      --accent2:  #ff6b35;
+      --green:    #00ff88;
+      --red:      #ff3d5a;
+      --text:     #cdd9e5;
+      --muted:    #4a5568;
+      --glow:     rgba(0,229,255,0.15);
+      --glow2:    rgba(255,107,53,0.15);
+    }
+
+    *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+
+    body {
+      font-family: 'Syne', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Scanline overlay */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0,0,0,0.04) 2px,
+        rgba(0,0,0,0.04) 4px
+      );
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    /* Grid bg */
+    body::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(0,229,255,0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0,229,255,0.03) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .app {
+      position: relative;
+      z-index: 1;
+      max-width: 1300px;
+      margin: 0 auto;
+      padding: 24px 20px 48px;
+    }
+
+    /* ── HEADER ── */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 20px 28px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      margin-bottom: 20px;
+      position: relative;
+      overflow: hidden;
+    }
+    header::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+    }
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .logo-icon {
+      width: 42px; height: 42px;
+      border: 1.5px solid var(--accent);
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 0 14px var(--glow);
+    }
+    .logo-icon svg { width: 22px; height: 22px; }
+    .logo-text h1 {
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      background: linear-gradient(90deg, var(--accent), #7df9ff);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .logo-text p {
+      font-family: 'Space Mono', monospace;
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .header-status {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+    .sys-time {
+      font-family: 'Space Mono', monospace;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .conn-pill {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      font-family: 'Space Mono', monospace;
+      font-size: 11px;
+    }
+    .conn-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--red);
+      animation: blink 1.5s infinite;
+    }
+    .conn-dot.live { background: var(--green); animation: none; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+    /* ── GRID LAYOUT ── */
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: auto auto auto;
+      gap: 16px;
+    }
+    .full { grid-column: 1 / -1; }
+
+    /* ── PANEL ── */
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 22px 24px;
+      position: relative;
+      overflow: hidden;
+    }
+    .panel-accent { border-color: rgba(0,229,255,0.25); }
+    .panel-accent2 { border-color: rgba(255,107,53,0.25); }
+
+    .panel-title {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .panel-title .dot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+    }
+    .dot-cyan { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+    .dot-orange { background: var(--accent2); box-shadow: 0 0 8px var(--accent2); }
+    .dot-green { background: var(--green); box-shadow: 0 0 8px var(--green); }
+
+    /* ── TCP CONFIG ── */
+    .tcp-row {
+      display: grid;
+      grid-template-columns: 2fr 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .field label {
+      display: block;
+      font-family: 'Space Mono', monospace;
+      font-size: 10px;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .field input {
+      width: 100%;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 10px 13px;
+      color: var(--accent);
+      font-family: 'Space Mono', monospace;
+      font-size: 13px;
+      outline: none;
+      transition: border-color .2s, box-shadow .2s;
+    }
+    .field input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--glow);
+    }
+
+    /* ── BUTTON GRIDS ── */
+    .btn-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+
+    .ch-btn {
+      position: relative;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 14px 8px;
+      cursor: pointer;
+      text-align: center;
+      transition: all .18s ease;
+      outline: none;
+      overflow: hidden;
+    }
+    .ch-btn::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      transition: opacity .18s;
+    }
+    .ch-btn .ch-num {
+      font-family: 'Space Mono', monospace;
+      font-size: 16px;
+      font-weight: 700;
+      display: block;
+      transition: color .18s;
+    }
+    .ch-btn .ch-lbl {
+      font-size: 9px;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-top: 4px;
+      display: block;
+      transition: color .18s;
+    }
+
+    /* IN buttons — cyan accent */
+    .in-btn:hover {
+      border-color: var(--accent);
+      box-shadow: 0 0 16px var(--glow);
+      transform: translateY(-2px);
+    }
+    .in-btn:hover .ch-num { color: var(--accent); }
+    .in-btn.active {
+      background: rgba(0,229,255,0.1);
+      border-color: var(--accent);
+      box-shadow: 0 0 20px var(--glow), inset 0 0 20px rgba(0,229,255,0.05);
+    }
+    .in-btn.active .ch-num { color: var(--accent); }
+    .in-btn.active .ch-lbl { color: var(--accent); opacity: .7; }
+    .in-btn.active::after {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+      background: var(--accent);
+      box-shadow: 0 0 8px var(--accent);
+    }
+
+    /* OUT buttons — orange accent */
+    .out-btn:hover {
+      border-color: var(--accent2);
+      box-shadow: 0 0 16px var(--glow2);
+      transform: translateY(-2px);
+    }
+    .out-btn:hover .ch-num { color: var(--accent2); }
+    .out-btn.active {
+      background: rgba(255,107,53,0.1);
+      border-color: var(--accent2);
+      box-shadow: 0 0 20px var(--glow2), inset 0 0 20px rgba(255,107,53,0.05);
+    }
+    .out-btn.active .ch-num { color: var(--accent2); }
+    .out-btn.active .ch-lbl { color: var(--accent2); opacity: .7; }
+    .out-btn.active::after {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+      background: var(--accent2);
+      box-shadow: 0 0 8px var(--accent2);
+    }
+
+    /* ── ROUTING PANEL ── */
+    .routing-row {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+    .route-box {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      text-align: center;
+    }
+    .route-box .rb-label {
+      font-family: 'Space Mono', monospace;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .route-box .rb-value {
+      font-family: 'Space Mono', monospace;
+      font-size: 24px;
+      font-weight: 700;
+    }
+    .rb-in .rb-value { color: var(--accent); }
+    .rb-out .rb-value { color: var(--accent2); }
+    .rb-none { color: var(--muted) !important; }
+
+    .arrow-icon {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+    }
+    .arrow-icon.ready { color: var(--green); }
+
+    .step-hint {
+      font-family: 'Space Mono', monospace;
+      font-size: 11px;
+      color: var(--muted);
+      text-align: center;
+      padding: 10px;
+      background: var(--panel);
+      border-radius: 8px;
+      margin-bottom: 20px;
+    }
+    .step-hint span { color: var(--accent); }
+
+    /* ── SWITCH BUTTON ── */
+    .switch-wrap { margin-top: 4px; }
+    .switch-btn {
+      width: 100%;
+      padding: 18px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--muted);
+      font-family: 'Syne', sans-serif;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      cursor: not-allowed;
+      transition: all .2s ease;
+      position: relative;
+      overflow: hidden;
+    }
+    .switch-btn.ready {
+      border-color: var(--green);
+      color: var(--green);
+      cursor: pointer;
+      box-shadow: 0 0 20px rgba(0,255,136,0.2);
+    }
+    .switch-btn.ready:hover {
+      background: rgba(0,255,136,0.08);
+      box-shadow: 0 0 32px rgba(0,255,136,0.3);
+      transform: translateY(-2px);
+    }
+    .switch-btn.ready::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+      background: var(--green);
+      box-shadow: 0 0 8px var(--green);
+    }
+    .switch-btn.firing {
+      animation: fire .5s ease;
+    }
+    @keyframes fire {
+      0%  { transform: scale(1); }
+      30% { transform: scale(.97); background: rgba(0,255,136,0.2); }
+      100%{ transform: scale(1); }
+    }
+
+    .reset-row {
+      display: flex;
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .reset-btn {
+      flex: 1;
+      padding: 9px;
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      color: var(--muted);
+      font-family: 'Space Mono', monospace;
+      font-size: 11px;
+      cursor: pointer;
+      transition: all .2s;
+    }
+    .reset-btn:hover {
+      border-color: var(--red);
+      color: var(--red);
+    }
+
+    /* ── LOG PANEL ── */
+    .log-area {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      height: 140px;
+      overflow-y: auto;
+      font-family: 'Space Mono', monospace;
+      font-size: 11px;
+    }
+    .log-area::-webkit-scrollbar { width: 4px; }
+    .log-area::-webkit-scrollbar-track { background: transparent; }
+    .log-area::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+    .log-entry { margin-bottom: 5px; }
+    .log-ts { color: var(--muted); }
+    .log-ok { color: var(--green); }
+    .log-err { color: var(--red); }
+    .log-info { color: var(--accent); }
+    .log-warn { color: var(--accent2); }
+
+    .status-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .stat-box {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+    .stat-box .sl { font-size: 10px; font-family: 'Space Mono', monospace; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-bottom: 5px; }
+    .stat-box .sv { font-family: 'Space Mono', monospace; font-size: 12px; color: var(--text); word-break: break-all; }
+    .sv.ok { color: var(--green); }
+    .sv.err { color: var(--red); }
+
+    /* ── TOAST ── */
+    #toast {
+      position: fixed;
+      bottom: 28px;
+      left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 24px;
+      font-family: 'Space Mono', monospace;
+      font-size: 13px;
+      z-index: 1000;
+      transition: transform .3s ease;
+      white-space: nowrap;
+    }
+    #toast.show { transform: translateX(-50%) translateY(0); }
+    #toast.ok { border-color: var(--green); color: var(--green); }
+    #toast.err { border-color: var(--red); color: var(--red); }
+
+    @media (max-width: 900px) {
+      .grid { grid-template-columns: 1fr; }
+      .full { grid-column: 1; }
+      .tcp-row { grid-template-columns: 1fr 1fr; }
+      .tcp-row .field:last-child { grid-column: 1 / -1; }
+    }
+    @media (max-width: 560px) {
+      .btn-grid { grid-template-columns: repeat(4,1fr); gap: 6px; }
+      .ch-btn { padding: 10px 4px; }
+      .ch-btn .ch-num { font-size: 13px; }
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+
+  <!-- HEADER -->
+  <header>
+    <div class="logo">
+      <div class="logo-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#00e5ff" stroke-width="1.5">
+          <rect x="2" y="7" width="6" height="4" rx="1"/>
+          <rect x="16" y="7" width="6" height="4" rx="1"/>
+          <rect x="2" y="13" width="6" height="4" rx="1"/>
+          <rect x="16" y="13" width="6" height="4" rx="1"/>
+          <line x1="8" y1="9" x2="16" y2="9"/>
+          <line x1="8" y1="15" x2="16" y2="15"/>
+          <line x1="11" y1="9" x2="11" y2="15"/>
+          <circle cx="11" cy="12" r="1.5" fill="#00e5ff" stroke="none"/>
+        </svg>
+      </div>
+      <div class="logo-text">
+        <h1>MatrixOS</h1>
+        <p>8×8 HDMI Matrix Switcher Control</p>
+      </div>
+    </div>
+    <div class="header-status">
+      <div class="sys-time" id="sysTime">--:--:--</div>
+      <div class="conn-pill">
+        <div class="conn-dot" id="connDot"></div>
+        <span id="connLabel">OFFLINE</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="grid">
+
+    <!-- TCP CONFIG -->
+    <div class="panel full">
+      <div class="panel-title"><span class="dot dot-cyan"></span>TCP Configuration — Xilica DSP</div>
+      <div class="tcp-row">
+        <div class="field">
+          <label>Device IP Address</label>
+          <input type="text" id="tcpHost" value="192.168.1.19" placeholder="192.168.1.19">
+        </div>
+        <div class="field">
+          <label>TCP Port</label>
+          <input type="number" id="tcpPort" value="50000" placeholder="50000">
+        </div>
+        <div class="field">
+          <label>Timeout (ms)</label>
+          <input type="number" id="tcpTimeout" value="5000" min="1000" max="30000" step="500">
+        </div>
+      </div>
+    </div>
+
+    <!-- INPUTS -->
+    <div class="panel panel-accent">
+      <div class="panel-title"><span class="dot dot-cyan"></span>HDMI Source — IN 1–8</div>
+      <div class="btn-grid" id="inputGrid">
+        <!-- generated by JS -->
+      </div>
+    </div>
+
+    <!-- OUTPUTS -->
+    <div class="panel panel-accent2">
+      <div class="panel-title"><span class="dot dot-orange"></span>Display Destination — OUT 1–8</div>
+      <div class="btn-grid" id="outputGrid">
+        <!-- generated by JS -->
+      </div>
+    </div>
+
+    <!-- ROUTING CONTROL -->
+    <div class="panel">
+      <div class="panel-title"><span class="dot dot-green"></span>Routing Control</div>
+
+      <div class="routing-row">
+        <div class="route-box rb-in">
+          <div class="rb-label">Source IN</div>
+          <div class="rb-value rb-none" id="dispIn">—</div>
+        </div>
+        <div class="arrow-icon" id="arrowEl">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="4" y1="12" x2="20" y2="12"/>
+            <polyline points="14 6 20 12 14 18"/>
+          </svg>
+        </div>
+        <div class="route-box rb-out">
+          <div class="rb-label">Dest OUT</div>
+          <div class="rb-value rb-none" id="dispOut">—</div>
+        </div>
+      </div>
+
+      <div class="step-hint" id="stepHint">Step 1 → Select <span>Display Destination (OUT)</span></div>
+
+      <div class="switch-wrap">
+        <button class="switch-btn" id="switchBtn" disabled onclick="executeSwitchCommand()">
+          ⚡ SWITCH NOW
+        </button>
+      </div>
+      <div class="reset-row">
+        <button class="reset-btn" onclick="resetInput()">↩ Reset IN</button>
+        <button class="reset-btn" onclick="resetOutput()">↩ Reset OUT</button>
+        <button class="reset-btn" onclick="resetAll()">✕ Clear All</button>
+      </div>
+    </div>
+
+    <!-- STATUS + LOG -->
+    <div class="panel">
+      <div class="panel-title"><span class="dot dot-cyan"></span>System Monitor</div>
+      <div class="status-row">
+        <div class="stat-box">
+          <div class="sl">Last Command</div>
+          <div class="sv" id="statCmd">—</div>
+        </div>
+        <div class="stat-box">
+          <div class="sl">Server Response</div>
+          <div class="sv" id="statResp">Waiting…</div>
+        </div>
+      </div>
+      <div id="confirmedBox" style="display:none;background:rgba(0,255,136,0.07);border:1px solid rgba(0,255,136,0.3);border-radius:8px;padding:10px 14px;margin-bottom:12px;font-family:'Space Mono',monospace;font-size:12px;color:var(--green);">
+        <span style="font-size:10px;letter-spacing:1px;text-transform:uppercase;opacity:.7;display:block;margin-bottom:4px;">QR1 Confirmed Route</span>
+        <span id="confirmedRoute">—</span>
+      </div>
+      <div class="log-area" id="logArea"></div>
+    </div>
+
+  </div><!-- /grid -->
+</div><!-- /app -->
+
+<div id="toast"></div>
+
+<script>
+// ── State ──────────────────────────────────────────────
+const state = {
+  selectedInput: null,
+  selectedOutput: null,
+};
+
+// ── Build button grids ─────────────────────────────────
+function buildGrids() {
+  const ig = document.getElementById('inputGrid');
+  const og = document.getElementById('outputGrid');
+  for (let i = 1; i <= 8; i++) {
+    ig.innerHTML += `
+      <button class="ch-btn in-btn" data-in="${i}" onclick="selectInput(${i})">
+        <span class="ch-num">${i}</span>
+        <span class="ch-lbl">IN</span>
+      </button>`;
+    og.innerHTML += `
+      <button class="ch-btn out-btn" data-out="${i}" onclick="selectOutput(${i})">
+        <span class="ch-num">${i}</span>
+        <span class="ch-lbl">OUT</span>
+      </button>`;
+  }
+}
+
+// ── Update UI ──────────────────────────────────────────
+function updateUI() {
+  const { selectedInput: si, selectedOutput: so } = state;
+
+  // In display
+  const dispIn = document.getElementById('dispIn');
+  dispIn.textContent = si ? `IN ${si}` : '—';
+  dispIn.classList.toggle('rb-none', !si);
+
+  // Out display
+  const dispOut = document.getElementById('dispOut');
+  dispOut.textContent = so ? `OUT ${so}` : '—';
+  dispOut.classList.toggle('rb-none', !so);
+
+  // Arrow
+  document.getElementById('arrowEl').classList.toggle('ready', !!(si && so));
+
+  // Step hint
+  const hint = document.getElementById('stepHint');
+  if (!so) {
+    hint.innerHTML = 'Step 1 → Select <span>Display Destination (OUT)</span>';
+  } else if (!si) {
+    hint.innerHTML = `Step 2 → Select <span>HDMI Source (IN)</span> for OUT ${so}`;
+  } else {
+    hint.innerHTML = `<span>Ready:</span> IN ${si} → OUT ${so} — press SWITCH NOW`;
+  }
+
+  // Switch button
+  const sw = document.getElementById('switchBtn');
+  const ready = !!(si && so);
+  sw.disabled = !ready;
+  sw.classList.toggle('ready', ready);
+
+  // Highlight buttons
+  document.querySelectorAll('.in-btn').forEach(b => {
+    b.classList.toggle('active', parseInt(b.dataset.in) === si);
+  });
+  document.querySelectorAll('.out-btn').forEach(b => {
+    b.classList.toggle('active', parseInt(b.dataset.out) === so);
+  });
+}
+
+// ── Select functions ───────────────────────────────────
+window.selectOutput = async function(n) {
+  state.selectedOutput = n;
+  state.selectedInput = null;
+  updateUI();
+  setCmd(`DISP_PAGE:${n}`);
+  try {
+    await sendTCP(`DISP_PAGE:${n}\r`);
+    log(`info`, `DISP_PAGE:${n} → Xilica`);
+  } catch(e) {
+    log('err', `DISP_PAGE:${n} failed — ${e.message}`);
+    setResp(e.message, 'err');
+  }
+};
+
+window.selectInput = async function(n) {
+  if (!state.selectedOutput) {
+    showToast('err', 'Select Display (OUT) first');
+    return;
+  }
+  state.selectedInput = n;
+  updateUI();
+  setCmd(`HDMI_PAGE:${n}`);
+  try {
+    await sendTCP(`HDMI_PAGE:${n}\r`);
+    log('info', `HDMI_PAGE:${n} → Xilica`);
+  } catch(e) {
+    log('err', `HDMI_PAGE:${n} failed — ${e.message}`);
+    setResp(e.message, 'err');
+  }
+};
+
+window.executeSwitchCommand = async function() {
+  if (!state.selectedInput || !state.selectedOutput) return;
+  const btn = document.getElementById('switchBtn');
+  btn.classList.add('firing');
+  setTimeout(() => btn.classList.remove('firing'), 500);
+
+  const si = state.selectedInput;
+  const so = state.selectedOutput;
+  const host    = document.getElementById('tcpHost').value.trim();
+  const port    = parseInt(document.getElementById('tcpPort').value, 10);
+
+  setCmd(`DISP_PAGE:${so} → HDMI_PAGE:${si} → SWITCH:1`);
+  log('warn', `Sequence firing — IN${si} → OUT${so}`);
+
+  try {
+    // Single TCP connection: DISP_PAGE → 120ms → HDMI_PAGE → 120ms → SWITCH:1
+    // This guarantees Lua receives commands in order on the same connection
+    const r = await fetch('/api/switch-sequence', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ host, port, dispPage: so, hdmiPage: si, delay: 120 })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Sequence failed');
+
+    updateConnStatus(true);
+    setResp('OK', 'ok');
+    log('ok', `Routed IN${si} → OUT${so}`);
+    showToast('ok', `✓ Routed IN ${si} → OUT ${so}`);
+  } catch(e) {
+    setResp(e.message, 'err');
+    log('err', `Sequence failed — ${e.message}`);
+    showToast('err', `✗ ${e.message}`);
+  }
+};
+
+window.resetInput  = () => { state.selectedInput  = null; updateUI(); log('info','IN reset'); };
+window.resetOutput = () => { state.selectedOutput = null; state.selectedInput = null; updateUI(); log('info','OUT reset'); };
+window.resetAll    = () => { state.selectedInput  = null; state.selectedOutput = null; updateUI(); log('info','All selections cleared'); };
+
+// ── TCP ────────────────────────────────────────────────
+async function sendTCP(command) {
+  const host    = document.getElementById('tcpHost').value.trim();
+  const port    = parseInt(document.getElementById('tcpPort').value, 10);
+  const timeout = parseInt(document.getElementById('tcpTimeout').value, 10);
+  if (!host || !port) throw new Error('Enter TCP host & port');
+
+  const r = await fetch('/api/tcp-command', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ host, port, command, timeout })
+  });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+
+  updateConnStatus(true);
+  setResp(d.response || 'OK', 'ok');
+  return d.response || 'OK';
+}
+
+// ── Helpers ────────────────────────────────────────────
+function setCmd(t)  { document.getElementById('statCmd').textContent  = t; }
+function setResp(t, cls) {
+  const el = document.getElementById('statResp');
+  el.textContent = t;
+  el.className = 'sv ' + (cls||'');
+}
+
+function log(type, msg) {
+  const area = document.getElementById('logArea');
+  const ts = new Date().toLocaleTimeString('en-GB',{hour12:false});
+  const icons = { ok:'✓', err:'✗', info:'›', warn:'⚡' };
+  const div = document.createElement('div');
+  div.className = 'log-entry';
+  div.innerHTML = `<span class="log-ts">[${ts}]</span> <span class="log-${type}">${icons[type]||'·'} ${msg}</span>`;
+  area.appendChild(div);
+  area.scrollTop = area.scrollHeight;
+}
+
+let connTimer;
+function updateConnStatus(ok) {
+  const dot   = document.getElementById('connDot');
+  const label = document.getElementById('connLabel');
+  dot.classList.toggle('live', ok);
+  label.textContent = ok ? 'ONLINE' : 'OFFLINE';
+  clearTimeout(connTimer);
+  if (ok) connTimer = setTimeout(() => updateConnStatus(false), 8000);
+}
+
+function showToast(cls, msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'show ' + cls;
+  clearTimeout(t._t);
+  t._t = setTimeout(() => t.className = '', 3000);
+}
+
+// ── Clock ──────────────────────────────────────────────
+function tick() {
+  document.getElementById('sysTime').textContent =
+    new Date().toLocaleTimeString('en-GB', { hour12: false });
+}
+setInterval(tick, 1000); tick();
+
+
+// ── WebSocket — live feedback from QR1 ─────────────────
+let ws, wsReconnectTimer;
+
+function connectWS() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}`);
+
+  ws.onopen = () => {
+    clearTimeout(wsReconnectTimer);
+    log('ok', 'WebSocket connected — two-way link active');
+    updateConnStatus(true);
+  };
+
+  ws.onclose = () => {
+    updateConnStatus(false);
+    log('warn', 'WebSocket closed — reconnecting in 3s…');
+    wsReconnectTimer = setTimeout(connectWS, 3000);
+  };
+
+  ws.onerror = () => {
+    log('err', 'WebSocket error');
+  };
+
+  ws.onmessage = (evt) => {
+    try {
+      const msg = JSON.parse(evt.data);
+      handleQR1Feedback(msg);
+    } catch(e) {
+      log('info', `QR1 raw: ${evt.data}`);
+    }
+  };
+}
+
+function handleQR1Feedback(msg) {
+  switch(msg.type) {
+    case 'connected':
+      log('ok', msg.message);
+      break;
+
+    case 'switch_confirmed':
+      // QR1 confirmed the matrix switch happened
+      setResp(`IN${msg.inPort} → OUT${msg.outPort} confirmed`, 'ok');
+      log('ok', `QR1 confirmed: IN${msg.inPort} → OUT${msg.outPort}`);
+      showToast('ok', `QR1 confirmed IN ${msg.inPort} → OUT ${msg.outPort}`);
+      // Update confirmed routing display
+      document.getElementById('confirmedRoute').textContent =
+        `IN ${msg.inPort} → OUT ${msg.outPort}`;
+      document.getElementById('confirmedBox').style.display = 'block';
+      break;
+
+    case 'disp_ack':
+      log('info', `QR1 acknowledged DISP page: ${msg.page}`);
+      break;
+
+    case 'hdmi_ack':
+      log('info', `QR1 acknowledged HDMI page: ${msg.page}`);
+      break;
+
+    case 'error':
+      log('err', `QR1 error: ${msg.message}`);
+      setResp(msg.message, 'err');
+      showToast('err', `QR1: ${msg.message}`);
+      break;
+
+    case 'raw':
+      log('info', `QR1: ${msg.message}`);
+      break;
+
+    default:
+      if (msg.raw) log('info', `QR1 raw: ${msg.raw}`);
+  }
+}
+
+// ── Init ───────────────────────────────────────────────
+buildGrids();
+updateUI();
+connectWS();
+log('info', 'MatrixOS ready — awaiting input');
+</script>
+</body>
+</html>
